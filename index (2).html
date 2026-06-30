@@ -1,0 +1,1079 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dyna-K Builder — LS-DYNA 智能输入与自动建模</title>
+<style>
+  /* ===================== CSS RESET & VARIABLES ===================== */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg-primary:    #0a0e17;
+    --bg-secondary:  #111827;
+    --bg-card:       #1a2236;
+    --bg-input:      #0f1729;
+    --bg-code:       #0d1117;
+    --border-color:  #2a3a5c;
+    --border-focus:  #3b82f6;
+    --text-primary:  #e2e8f0;
+    --text-secondary:#94a3b8;
+    --text-muted:    #64748b;
+    --accent-blue:   #3b82f6;
+    --accent-cyan:   #06b6d4;
+    --accent-green:  #10b981;
+    --accent-orange: #f59e0b;
+    --accent-red:    #ef4444;
+    --accent-purple: #8b5cf6;
+    --shadow-lg:     0 10px 40px rgba(0,0,0,.5);
+    --shadow-glow:   0 0 20px rgba(59,130,246,.15);
+    --radius-sm:     6px;
+    --radius-md:     10px;
+    --radius-lg:     16px;
+    --radius-xl:     20px;
+    --font-mono:     'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Consolas', monospace;
+    --font-sans:     'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --transition:    all .25s cubic-bezier(.4,0,.2,1);
+  }
+  html { font-size: 15px; scroll-behavior: smooth; }
+  body {
+    font-family: var(--font-sans);
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    min-height: 100vh;
+    line-height: 1.6;
+    overflow-x: hidden;
+  }
+  ::selection { background: var(--accent-blue); color: #fff; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+
+  /* ===================== ANIMATED BACKGROUND ===================== */
+  .bg-grid {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background-image:
+      linear-gradient(rgba(59,130,246,.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(59,130,246,.03) 1px, transparent 1px);
+    background-size: 60px 60px;
+  }
+  .bg-glow {
+    position: fixed; z-index: 0; pointer-events: none;
+    width: 600px; height: 600px; border-radius: 50%;
+    filter: blur(120px); opacity: .12;
+  }
+  .bg-glow-1 { top: -200px; left: -100px; background: var(--accent-blue); }
+  .bg-glow-2 { bottom: -200px; right: -100px; background: var(--accent-purple); }
+
+  /* ===================== LAYOUT ===================== */
+  .app-container {
+    position: relative; z-index: 1;
+    max-width: 1200px; margin: 0 auto;
+    padding: 20px 24px 40px;
+    min-height: 100vh;
+    display: flex; flex-direction: column;
+  }
+
+  /* ===================== HEADER ===================== */
+  .app-header {
+    text-align: center; padding: 30px 0 10px;
+    border-bottom: 1px solid var(--border-color);
+    margin-bottom: 20px; position: relative;
+  }
+  .app-header h1 {
+    font-size: 2rem; font-weight: 800;
+    background: linear-gradient(135deg, var(--accent-cyan), var(--accent-blue), var(--accent-purple));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    background-clip: text; letter-spacing: -.5px;
+    display: inline-flex; align-items: center; gap: 12px;
+  }
+  .app-header h1 .icon-dyna {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 44px; height: 44px; border-radius: var(--radius-md);
+    background: linear-gradient(135deg, var(--accent-blue), var(--accent-purple));
+    -webkit-text-fill-color: #fff; font-size: 1.1rem; font-weight: 900;
+  }
+  .app-header .subtitle {
+    color: var(--text-secondary); font-size: .92rem; margin-top: 6px;
+  }
+
+  /* ===================== INSTRUCTIONS PANEL ===================== */
+  .instructions-toggle {
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    margin: 14px auto 0; padding: 7px 18px;
+    background: var(--bg-card); border: 1px solid var(--border-color);
+    border-radius: 20px; color: var(--text-secondary);
+    cursor: pointer; font-size: .85rem; transition: var(--transition);
+    width: fit-content;
+  }
+  .instructions-toggle:hover { border-color: var(--accent-blue); color: var(--accent-blue); }
+  .instructions-toggle svg { transition: transform .3s; }
+  .instructions-toggle.open svg { transform: rotate(180deg); }
+
+  .instructions-panel {
+    max-height: 0; overflow: hidden; transition: max-height .5s ease, opacity .3s;
+    opacity: 0;
+  }
+  .instructions-panel.open { max-height: 800px; opacity: 1; }
+  .instructions-content {
+    margin-top: 14px; padding: 20px 24px;
+    background: var(--bg-card); border: 1px solid var(--border-color);
+    border-radius: var(--radius-lg);
+  }
+  .instructions-content h3 {
+    font-size: 1rem; color: var(--accent-cyan); margin-bottom: 10px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .instructions-content ol { padding-left: 20px; }
+  .instructions-content li {
+    margin-bottom: 6px; color: var(--text-secondary); font-size: .88rem; line-height: 1.7;
+  }
+  .instructions-content li strong { color: var(--text-primary); }
+  .instructions-content .tag {
+    display: inline-block; padding: 1px 8px; border-radius: 4px;
+    background: rgba(59,130,246,.15); color: var(--accent-blue);
+    font-family: var(--font-mono); font-size: .78rem;
+  }
+  .instructions-content .warning {
+    margin-top: 12px; padding: 10px 14px;
+    background: rgba(245,158,11,.08); border-left: 3px solid var(--accent-orange);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    font-size: .84rem; color: var(--accent-orange);
+  }
+
+  /* ===================== API KEY BAR ===================== */
+  .api-bar {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 14px 18px; margin-bottom: 16px;
+    background: var(--bg-card); border: 1px solid var(--border-color);
+    border-radius: var(--radius-lg);
+  }
+  .api-bar label {
+    font-size: .82rem; font-weight: 600; color: var(--text-secondary);
+    white-space: nowrap; display: flex; align-items: center; gap: 6px;
+  }
+  .api-bar label svg { flex-shrink: 0; }
+  .api-input-wrap {
+    flex: 1; min-width: 200px; position: relative;
+  }
+  .api-input-wrap input {
+    width: 100%; padding: 8px 40px 8px 14px;
+    background: var(--bg-input); border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm); color: var(--text-primary);
+    font-family: var(--font-mono); font-size: .85rem;
+    transition: var(--transition); outline: none;
+  }
+  .api-input-wrap input:focus { border-color: var(--accent-blue); box-shadow: 0 0 0 3px rgba(59,130,246,.15); }
+  .api-input-wrap input::placeholder { color: var(--text-muted); }
+  .toggle-vis-btn {
+    position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+    background: none; border: none; color: var(--text-muted);
+    cursor: pointer; padding: 4px; display: flex;
+  }
+  .toggle-vis-btn:hover { color: var(--text-primary); }
+
+  /* Model params row */
+  .params-row {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  }
+  .param-group {
+    display: flex; align-items: center; gap: 5px;
+  }
+  .param-group label {
+    font-size: .78rem; color: var(--text-muted); white-space: nowrap;
+  }
+  .param-group select,
+  .param-group input[type="number"] {
+    padding: 5px 8px; background: var(--bg-input);
+    border: 1px solid var(--border-color); border-radius: var(--radius-sm);
+    color: var(--text-primary); font-size: .82rem; outline: none;
+    transition: var(--transition);
+  }
+  .param-group select { padding-right: 20px; cursor: pointer; }
+  .param-group input[type="number"] { width: 70px; }
+  .param-group select:focus,
+  .param-group input[type="number"]:focus { border-color: var(--accent-blue); }
+
+  /* ===================== CHAT AREA ===================== */
+  .chat-area {
+    flex: 1; display: flex; flex-direction: column;
+    background: var(--bg-secondary); border: 1px solid var(--border-color);
+    border-radius: var(--radius-lg); overflow: hidden;
+    min-height: 400px;
+  }
+  .chat-messages {
+    flex: 1; overflow-y: auto; padding: 20px;
+    display: flex; flex-direction: column; gap: 16px;
+  }
+
+  /* Welcome message */
+  .welcome-msg {
+    text-align: center; padding: 50px 20px;
+    color: var(--text-muted);
+  }
+  .welcome-msg .welcome-icon {
+    font-size: 3rem; margin-bottom: 12px; display: block; opacity: .6;
+  }
+  .welcome-msg p { font-size: .95rem; margin-bottom: 6px; }
+  .welcome-msg .hint { font-size: .82rem; opacity: .7; }
+  .quick-actions {
+    display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 18px;
+  }
+  .quick-action-btn {
+    padding: 7px 14px; background: var(--bg-card);
+    border: 1px solid var(--border-color); border-radius: 20px;
+    color: var(--text-secondary); font-size: .8rem; cursor: pointer;
+    transition: var(--transition);
+  }
+  .quick-action-btn:hover {
+    border-color: var(--accent-blue); color: var(--accent-blue);
+    background: rgba(59,130,246,.06);
+  }
+
+  /* Message bubbles */
+  .message { display: flex; gap: 12px; animation: msgIn .35s ease; }
+  @keyframes msgIn {
+    from { opacity: 0; transform: translateY(12px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  .message-avatar {
+    width: 36px; height: 36px; border-radius: var(--radius-sm);
+    display: flex; align-items: center; justify-content: center;
+    font-size: .85rem; font-weight: 700; flex-shrink: 0;
+  }
+  .message.user .message-avatar {
+    background: linear-gradient(135deg, var(--accent-blue), var(--accent-cyan));
+    color: #fff;
+  }
+  .message.assistant .message-avatar {
+    background: linear-gradient(135deg, var(--accent-purple), var(--accent-blue));
+    color: #fff;
+  }
+  .message-body { flex: 1; min-width: 0; }
+  .message-role {
+    font-size: .75rem; font-weight: 600; text-transform: uppercase;
+    letter-spacing: .5px; margin-bottom: 4px;
+  }
+  .message.user .message-role { color: var(--accent-cyan); }
+  .message.assistant .message-role { color: var(--accent-purple); }
+  .message-content {
+    font-size: .92rem; line-height: 1.75; color: var(--text-primary);
+  }
+  .message-content p { margin-bottom: 8px; }
+  .message-content p:last-child { margin-bottom: 0; }
+  .message-content ul, .message-content ol { padding-left: 20px; margin-bottom: 8px; }
+  .message-content li { margin-bottom: 4px; }
+  .message-content strong { color: #fff; font-weight: 600; }
+  .message-content em { color: var(--accent-cyan); }
+  .message-content code:not(pre code) {
+    background: rgba(59,130,246,.12); color: var(--accent-cyan);
+    padding: 1px 6px; border-radius: 4px; font-family: var(--font-mono);
+    font-size: .84rem;
+  }
+
+  /* Code blocks */
+  .code-block-wrap {
+    margin: 10px 0; border-radius: var(--radius-md); overflow: hidden;
+    border: 1px solid var(--border-color);
+  }
+  .code-block-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 6px 14px; background: rgba(255,255,255,.04);
+    border-bottom: 1px solid var(--border-color);
+    font-size: .78rem; color: var(--text-muted);
+  }
+  .code-block-header .lang-label { font-family: var(--font-mono); text-transform: uppercase; }
+  .copy-code-btn {
+    padding: 3px 10px; background: var(--bg-card);
+    border: 1px solid var(--border-color); border-radius: 4px;
+    color: var(--text-secondary); font-size: .75rem; cursor: pointer;
+    display: flex; align-items: center; gap: 4px;
+    transition: var(--transition);
+  }
+  .copy-code-btn:hover { border-color: var(--accent-green); color: var(--accent-green); }
+  .copy-code-btn.copied { border-color: var(--accent-green); color: var(--accent-green); }
+  pre {
+    margin: 0; padding: 16px; background: var(--bg-code);
+    overflow-x: auto; font-family: var(--font-mono);
+    font-size: .82rem; line-height: 1.65; color: #c9d1d9;
+    max-height: 500px; overflow-y: auto;
+  }
+
+  /* K-file syntax colors */
+  pre .kw-card    { color: #ff7b72; font-weight: 600; }
+  pre .kw-param   { color: #79c0ff; }
+  pre .kw-comment { color: #8b949e; font-style: italic; }
+  pre .kw-num     { color: #a5d6ff; }
+  pre .kw-string  { color: #a5d6ff; }
+
+  /* ===================== LOADING INDICATOR ===================== */
+  .loading-indicator {
+    display: none; align-items: center; gap: 12px;
+    padding: 12px 0;
+  }
+  .loading-indicator.show { display: flex; }
+  .loading-dots { display: flex; gap: 4px; }
+  .loading-dots span {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--accent-blue); animation: dotPulse 1.2s infinite;
+  }
+  .loading-dots span:nth-child(2) { animation-delay: .15s; }
+  .loading-dots span:nth-child(3) { animation-delay: .3s; }
+  @keyframes dotPulse {
+    0%, 80%, 100% { opacity: .25; transform: scale(.8); }
+    40% { opacity: 1; transform: scale(1); }
+  }
+  .loading-text { font-size: .85rem; color: var(--text-muted); }
+
+  /* ===================== INPUT BAR ===================== */
+  .input-bar {
+    border-top: 1px solid var(--border-color);
+    padding: 14px 16px; background: var(--bg-card);
+  }
+  .input-bar textarea {
+    width: 100%; min-height: 56px; max-height: 200px;
+    padding: 12px 16px; resize: vertical;
+    background: var(--bg-input); border: 1px solid var(--border-color);
+    border-radius: var(--radius-md); color: var(--text-primary);
+    font-family: var(--font-sans); font-size: .92rem;
+    line-height: 1.6; outline: none; transition: var(--transition);
+  }
+  .input-bar textarea:focus { border-color: var(--accent-blue); box-shadow: 0 0 0 3px rgba(59,130,246,.12); }
+  .input-bar textarea::placeholder { color: var(--text-muted); }
+  .input-actions {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-top: 10px; gap: 8px; flex-wrap: wrap;
+  }
+  .input-actions-left { display: flex; align-items: center; gap: 8px; }
+  .input-actions-right { display: flex; align-items: center; gap: 8px; }
+  .btn {
+    padding: 8px 18px; border-radius: var(--radius-sm);
+    font-size: .88rem; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 7px;
+    border: 1px solid transparent; transition: var(--transition);
+    outline: none;
+  }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+  .btn-primary {
+    background: linear-gradient(135deg, var(--accent-blue), var(--accent-purple));
+    color: #fff; border: none;
+    box-shadow: 0 4px 14px rgba(59,130,246,.3);
+  }
+  .btn-primary:hover:not(:disabled) { box-shadow: 0 6px 20px rgba(59,130,246,.45); transform: translateY(-1px); }
+  .btn-secondary {
+    background: var(--bg-input); color: var(--text-secondary);
+    border-color: var(--border-color);
+  }
+  .btn-secondary:hover:not(:disabled) { border-color: var(--text-muted); color: var(--text-primary); }
+  .btn-danger {
+    background: rgba(239,68,68,.1); color: var(--accent-red);
+    border-color: rgba(239,68,68,.25);
+  }
+  .btn-danger:hover:not(:disabled) { background: rgba(239,68,68,.2); }
+  .char-count { font-size: .75rem; color: var(--text-muted); }
+
+  /* ===================== ERROR MODAL ===================== */
+  .modal-overlay {
+    position: fixed; inset: 0; z-index: 1000;
+    background: rgba(0,0,0,.65); backdrop-filter: blur(6px);
+    display: none; align-items: center; justify-content: center;
+    padding: 20px;
+  }
+  .modal-overlay.show { display: flex; }
+  .modal-box {
+    background: var(--bg-card); border: 1px solid var(--border-color);
+    border-radius: var(--radius-xl); padding: 30px;
+    max-width: 460px; width: 100%; box-shadow: var(--shadow-lg);
+    animation: modalIn .3s ease;
+  }
+  @keyframes modalIn {
+    from { opacity: 0; transform: scale(.92) translateY(20px); }
+    to   { opacity: 1; transform: scale(1) translateY(0); }
+  }
+  .modal-icon {
+    width: 56px; height: 56px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 1.5rem; margin: 0 auto 16px;
+  }
+  .modal-icon.error { background: rgba(239,68,68,.15); color: var(--accent-red); }
+  .modal-icon.warning { background: rgba(245,158,11,.15); color: var(--accent-orange); }
+  .modal-icon.info { background: rgba(59,130,246,.15); color: var(--accent-blue); }
+  .modal-title {
+    text-align: center; font-size: 1.1rem; font-weight: 700; margin-bottom: 8px;
+  }
+  .modal-desc {
+    text-align: center; color: var(--text-secondary);
+    font-size: .88rem; line-height: 1.6; margin-bottom: 22px;
+  }
+  .modal-desc code {
+    background: rgba(239,68,68,.12); color: var(--accent-red);
+    padding: 1px 6px; border-radius: 4px; font-family: var(--font-mono);
+    font-size: .82rem;
+  }
+  .modal-actions { display: flex; justify-content: center; gap: 10px; }
+
+  /* ===================== TOAST ===================== */
+  .toast-container {
+    position: fixed; top: 20px; right: 20px; z-index: 1100;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .toast {
+    padding: 12px 18px; border-radius: var(--radius-md);
+    font-size: .85rem; display: flex; align-items: center; gap: 8px;
+    box-shadow: var(--shadow-lg); animation: toastIn .35s ease;
+    max-width: 360px;
+  }
+  .toast.success { background: #065f46; color: #a7f3d0; border: 1px solid #10b981; }
+  .toast.error { background: #7f1d1d; color: #fca5a5; border: 1px solid #ef4444; }
+  @keyframes toastIn {
+    from { opacity: 0; transform: translateX(40px); }
+    to   { opacity: 1; transform: translateX(0); }
+  }
+
+  /* ===================== RESPONSIVE ===================== */
+  @media (max-width: 640px) {
+    .app-container { padding: 12px 10px 30px; }
+    .app-header h1 { font-size: 1.4rem; }
+    .api-bar { flex-direction: column; align-items: stretch; }
+    .params-row { flex-wrap: wrap; }
+    .input-actions { flex-direction: column; }
+    .input-actions-left, .input-actions-right { width: 100%; justify-content: center; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Background decorations -->
+<div class="bg-grid"></div>
+<div class="bg-glow bg-glow-1"></div>
+<div class="bg-glow bg-glow-2"></div>
+
+<!-- Toast container -->
+<div class="toast-container" id="toastContainer"></div>
+
+<!-- Error Modal -->
+<div class="modal-overlay" id="errorModal">
+  <div class="modal-box">
+    <div class="modal-icon error" id="modalIcon">⚠</div>
+    <div class="modal-title" id="modalTitle">出错了</div>
+    <div class="modal-desc" id="modalDesc">未知错误</div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="closeModal()">关闭</button>
+      <button class="btn btn-primary" id="modalRetryBtn" style="display:none" onclick="retryLast()">重试</button>
+    </div>
+  </div>
+</div>
+
+<!-- Main App -->
+<div class="app-container">
+
+  <!-- HEADER -->
+  <header class="app-header">
+    <h1>
+      <span class="icon-dyna">DK</span>
+      Dyna-K Builder
+    </h1>
+    <p class="subtitle">LS-DYNA 智能输入文件生成 &amp; 自动建模助手</p>
+
+    <!-- Instructions toggle -->
+    <div class="instructions-toggle" id="instrToggle" onclick="toggleInstructions()">
+      <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 16v-4m0-4h.01M22 12a10 10 0 11-20 0 10 10 0 0120 0z"/></svg>
+      使用说明
+      <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+    </div>
+
+    <div class="instructions-panel" id="instrPanel">
+      <div class="instructions-content">
+        <h3>
+          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M13 16h-1v-4h-1m1-4h.01M12 2a10 10 0 100 20 10 10 0 000-20z"/></svg>
+          使用指南
+        </h3>
+        <ol>
+          <li><strong>配置 API Key</strong> — 在上方输入您的大模型 API Key（支持 OpenAI / 兼容接口），密钥仅存于浏览器本地。</li>
+          <li><strong>选择模型与参数</strong> — 可调整模型名称、Temperature（创造性）和 Max Tokens（最大输出长度）。</li>
+          <li><strong>描述建模需求</strong> — 在下方输入框中描述您的 LS-DYNA 建模需求，例如：
+            <span class="tag">* 生成一个带 *MAT_JOHNSON_COOK 材料的板壳碰撞 K 文件</span>
+          </li>
+          <li><strong>多轮迭代</strong> — 模型生成 K 文件后，您可以继续要求修改参数、调整卡片、增加关键字等。</li>
+          <li><strong>代码操作</strong> — 回复中的 K 文件代码支持 <strong>一键复制</strong>，可直接保存为 <span class="tag">.k</span> 文件使用。</li>
+          <li><strong>清空重置</strong> — 点击「清空对话」按钮可重置所有对话历史，重新开始。</li>
+        </ol>
+        <div class="warning">
+          ⚠ 提示：生成的 K 文件请务必在 LS-DYNA 求解器中验证后再用于正式计算，AI 生成的卡片参数可能需要人工校核。
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- API KEY BAR -->
+  <div class="api-bar">
+    <label>
+      <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
+      API Key
+    </label>
+    <div class="api-input-wrap">
+      <input type="password" id="apiKeyInput" placeholder="sk-xxxxxxxxxxxxxxxxxxxxxxxx" autocomplete="off" />
+      <button class="toggle-vis-btn" onclick="toggleKeyVis()" title="显示/隐藏">
+        <svg id="eyeIcon" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+    </div>
+
+    <div class="params-row">
+      <div class="param-group">
+        <label>模型</label>
+        <select id="modelSelect">
+          <option value="gpt-4o">GPT-4o</option>
+          <option value="gpt-4o-mini">GPT-4o Mini</option>
+          <option value="gpt-4-turbo">GPT-4 Turbo</option>
+          <option value="gpt-3.5-turbo">GPT-3.5 Turbo</option>
+          <option value="deepseek-chat">DeepSeek Chat</option>
+          <option value="deepseek-reasoner">DeepSeek R1</option>
+          <option value="claude-sonnet-4-20250514">Claude Sonnet 4</option>
+          <option value="custom">自定义模型</option>
+        </select>
+      </div>
+      <div class="param-group" id="customModelGroup" style="display:none">
+        <label>名称</label>
+        <input type="text" id="customModelInput" placeholder="model-name" style="width:130px;padding:5px 8px;background:var(--bg-input);border:1px solid var(--border-color);border-radius:var(--radius-sm);color:var(--text-primary);font-size:.82rem;outline:none;" />
+      </div>
+      <div class="param-group">
+        <label>API Base</label>
+        <input type="text" id="apiBaseInput" value="https://api.openai.com/v1" placeholder="https://api.openai.com/v1" style="width:200px;padding:5px 8px;background:var(--bg-input);border:1px solid var(--border-color);border-radius:var(--radius-sm);color:var(--text-primary);font-size:.82rem;outline:none;font-family:var(--font-mono);" />
+      </div>
+      <div class="param-group">
+        <label>Temp</label>
+        <input type="number" id="tempInput" value="0.3" min="0" max="2" step="0.1" />
+      </div>
+      <div class="param-group">
+        <label>Max Tokens</label>
+        <input type="number" id="maxTokensInput" value="4096" min="256" max="128000" step="256" />
+      </div>
+    </div>
+  </div>
+
+  <!-- CHAT AREA -->
+  <div class="chat-area">
+    <div class="chat-messages" id="chatMessages">
+      <!-- Welcome -->
+      <div class="welcome-msg" id="welcomeMsg">
+        <span class="welcome-icon">🔧</span>
+        <p>欢迎使用 <strong>Dyna-K Builder</strong></p>
+        <p class="hint">描述您的 LS-DYNA 建模需求，我将为您自动生成 K 文件</p>
+        <div class="quick-actions">
+          <button class="quick-action-btn" onclick="insertQuick('帮我生成一个简单的 Taylor 杆碰撞 K 文件，使用 *MAT_JOHNSON_COOK 材料')">🔩 Taylor 杆碰撞</button>
+          <button class="quick-action-btn" onclick="insertQuick('生成带 *CONTACT_AUTOMATIC_SURFACE_TO_SURFACE 接触定义的双板碰撞模型')">📐 双板碰撞</button>
+          <button class="quick-action-btn" onclick="insertQuick('帮我创建一个 *MAT_PIECEWISE_LINEAR_PLASTICITY 材料的落锤冲击 K 文件')">🔨 落锤冲击</button>
+          <button class="quick-action-btn" onclick="insertQuick('生成一个包含 *AIRBAG_SIMPLE_AIRBAG_MODEL 的安全袋展开 K 文件')">💨 安全袋展开</button>
+        </div>
+      </div>
+
+      <!-- Loading -->
+      <div class="loading-indicator" id="loadingIndicator">
+        <div class="message-avatar" style="background:linear-gradient(135deg,var(--accent-purple),var(--accent-blue));color:#fff;width:36px;height:36px;border-radius:var(--radius-sm);display:flex;align-items:center;justify-content:center;font-size:.85rem;font-weight:700;">AI</div>
+        <div>
+          <div class="loading-dots"><span></span><span></span><span></span></div>
+          <div class="loading-text" id="loadingText">正在生成 K 文件，请稍候…</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- INPUT BAR -->
+    <div class="input-bar">
+      <textarea id="userInput" placeholder="描述您的 LS-DYNA 建模需求，例如：生成一个平板冲压成型的 K 文件，板料厚度 1mm，使用 *MAT_36 材料…" rows="2"></textarea>
+      <div class="input-actions">
+        <div class="input-actions-left">
+          <button class="btn btn-danger" onclick="clearConversation()" title="清空对话">
+            <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6h14z"/></svg>
+            清空对话
+          </button>
+          <span class="char-count" id="charCount">0 字</span>
+        </div>
+        <div class="input-actions-right">
+          <button class="btn btn-secondary" onclick="insertFromFile()" title="导入 K 文件">
+            <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6M16 13H8m8 4H8m2-8H8"/></svg>
+            导入 .k 文件
+          </button>
+          <input type="file" id="fileImport" accept=".k,.key,.dyn,.txt" style="display:none" onchange="handleFileImport(event)" />
+          <button class="btn btn-primary" id="sendBtn" onclick="sendMessage()">
+            <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+            生成 / 发送
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ===================== STATE =====================
+let conversationHistory = [];
+let isLoading = false;
+let lastUserMessage = '';
+
+const SYSTEM_PROMPT = `你是一个专业的 LS-DYNA 有限元分析专家助手。你的职责包括：
+
+1. **K 文件生成**：根据用户的描述，生成完整、规范的 LS-DYNA keyword 输入文件（.k 格式）
+2. **参数建议**：为材料模型、接触定义、控制卡片等提供合理的参数建议
+3. **模型修改**：根据用户的后续要求修改已有的 K 文件内容
+4. **问题诊断**：帮助用户排查 K 文件中的常见错误
+
+输出规则：
+- K 文件代码必须用 \`\`\`k 或 \`\`\`dyna 代码块包裹
+- 每张卡片前用注释说明其作用（$ 开头的注释行）
+- 关键参数在注释中给出单位和取值依据
+- 如果涉及多个关键字，按 LS-DYNA 标准顺序排列：
+  *TITLE → *KEYWORD → *CONTROL_* → *DATABASE_* → *MAT_* → *SECTION_* → *PART → *NODE → *ELEMENT → *BOUNDARY → *CONTACT → *LOAD → *END
+- 如果用户要求修改已有模型，只输出修改的部分并明确标注
+- 使用中文回答说明部分，代码注释可用英文`;
+
+// ===================== DOM REFS =====================
+const chatMessages    = document.getElementById('chatMessages');
+const loadingIndicator= document.getElementById('loadingIndicator');
+const loadingText     = document.getElementById('loadingText');
+const welcomeMsg      = document.getElementById('welcomeMsg');
+const userInput       = document.getElementById('userInput');
+const sendBtn         = document.getElementById('sendBtn');
+const charCount       = document.getElementById('charCount');
+const apiKeyInput     = document.getElementById('apiKeyInput');
+const modelSelect     = document.getElementById('modelSelect');
+const customModelGroup= document.getElementById('customModelGroup');
+const customModelInput= document.getElementById('customModelInput');
+const apiBaseInput    = document.getElementById('apiBaseInput');
+const tempInput       = document.getElementById('tempInput');
+const maxTokensInput  = document.getElementById('maxTokensInput');
+
+// ===================== INIT =====================
+(function init() {
+  // Restore saved API key
+  const savedKey = localStorage.getItem('dyna_api_key');
+  if (savedKey) apiKeyInput.value = savedKey;
+
+  const savedBase = localStorage.getItem('dyna_api_base');
+  if (savedBase) apiBaseInput.value = savedBase;
+
+  // Auto-save key
+  apiKeyInput.addEventListener('change', () => {
+    localStorage.setItem('dyna_api_key', apiKeyInput.value.trim());
+  });
+  apiBaseInput.addEventListener('change', () => {
+    localStorage.setItem('dyna_api_base', apiBaseInput.value.trim());
+  });
+
+  // Char count
+  userInput.addEventListener('input', updateCharCount);
+
+  // Enter to send (Shift+Enter for newline)
+  userInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage();
+    }
+  });
+
+  // Model select custom
+  modelSelect.addEventListener('change', () => {
+    customModelGroup.style.display = modelSelect.value === 'custom' ? 'flex' : 'none';
+  });
+})();
+
+// ===================== INSTRUCTIONS =====================
+function toggleInstructions() {
+  const panel = document.getElementById('instrPanel');
+  const toggle = document.getElementById('instrToggle');
+  panel.classList.toggle('open');
+  toggle.classList.toggle('open');
+}
+
+// ===================== API KEY VISIBILITY =====================
+function toggleKeyVis() {
+  const inp = apiKeyInput;
+  inp.type = inp.type === 'password' ? 'text' : 'password';
+}
+
+// ===================== CHAR COUNT =====================
+function updateCharCount() {
+  charCount.textContent = userInput.value.length + ' 字';
+}
+
+// ===================== QUICK INSERT =====================
+function insertQuick(text) {
+  userInput.value = text;
+  updateCharCount();
+  userInput.focus();
+}
+
+// ===================== FILE IMPORT =====================
+function insertFromFile() {
+  document.getElementById('fileImport').click();
+}
+function handleFileImport(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    const content = ev.target.result;
+    userInput.value = `以下是我现有的 K 文件内容，请帮我分析并根据需要修改：\n\n\`\`\`k\n${content}\n\`\`\``;
+    updateCharCount();
+    showToast('success', `已导入文件：${file.name}`);
+  };
+  reader.onerror = () => showToast('error', '文件读取失败');
+  reader.readAsText(file);
+  e.target.value = '';
+}
+
+// ===================== SEND MESSAGE =====================
+async function sendMessage() {
+  const text = userInput.value.trim();
+  if (!text) return;
+  if (isLoading) return;
+
+  const apiKey = apiKeyInput.value.trim();
+  if (!apiKey) {
+    showModal('warning', '缺少 API Key', '请先在顶部输入您的 API Key 后再发送消息。');
+    apiKeyInput.focus();
+    return;
+  }
+
+  // Hide welcome
+  if (welcomeMsg) welcomeMsg.style.display = 'none';
+
+  // Add user message
+  addMessage('user', text);
+  conversationHistory.push({ role: 'user', content: text });
+  lastUserMessage = text;
+
+  // Clear input
+  userInput.value = '';
+  updateCharCount();
+
+  // Show loading
+  setLoading(true);
+
+  try {
+    const model = modelSelect.value === 'custom'
+      ? customModelInput.value.trim()
+      : modelSelect.value;
+
+    if (!model) {
+      throw new Error('PARAM_ERROR: 请选择或输入模型名称');
+    }
+
+    const apiBase = apiBaseInput.value.trim().replace(/\/+$/, '');
+    const temperature = parseFloat(tempInput.value) || 0.3;
+    const max_tokens = parseInt(maxTokensInput.value) || 4096;
+
+    const messages = [
+      { role: 'system', content: SYSTEM_PROMPT },
+      ...conversationHistory
+    ];
+
+    const response = await fetch(`${apiBase}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        model,
+        messages,
+        temperature,
+        max_tokens,
+        stream: false
+      })
+    });
+
+    if (!response.ok) {
+      const errData = await response.json().catch(() => ({}));
+      const errMsg = errData.error?.message || response.statusText;
+
+      if (response.status === 401) {
+        throw new Error(`AUTH_ERROR: API Key 无效或已过期。服务端返回：${errMsg}`);
+      } else if (response.status === 429) {
+        throw new Error(`RATE_LIMIT: 请求频率超限，请稍后重试。${errMsg}`);
+      } else if (response.status === 403) {
+        throw new Error(`PERM_ERROR: 权限不足，请检查 API Key 权限。${errMsg}`);
+      } else if (response.status === 404) {
+        throw new Error(`MODEL_ERROR: 模型 "${model}" 不存在或 API Base 地址错误。${errMsg}`);
+      } else {
+        throw new Error(`HTTP_${response.status}: ${errMsg}`);
+      }
+    }
+
+    const data = await response.json();
+    const assistantText = data.choices?.[0]?.message?.content || '(模型返回为空)';
+
+    // Add assistant message
+    addMessage('assistant', assistantText);
+    conversationHistory.push({ role: 'assistant', content: assistantText });
+
+  } catch (err) {
+    console.error('API Error:', err);
+    handleApiError(err);
+  } finally {
+    setLoading(false);
+  }
+}
+
+// ===================== RETRY =====================
+function retryLast() {
+  closeModal();
+  if (lastUserMessage) {
+    // Remove last user message from history (will be re-added by sendMessage)
+    if (conversationHistory.length > 0 &&
+        conversationHistory[conversationHistory.length - 1].role === 'user') {
+      conversationHistory.pop();
+    }
+    // Remove the user message bubble
+    const msgs = chatMessages.querySelectorAll('.message.user');
+    if (msgs.length > 0) msgs[msgs.length - 1].remove();
+
+    userInput.value = lastUserMessage;
+    updateCharCount();
+    sendMessage();
+  }
+}
+
+// ===================== ADD MESSAGE =====================
+function addMessage(role, content) {
+  const div = document.createElement('div');
+  div.className = `message ${role}`;
+
+  const avatarLabel = role === 'user' ? '你' : 'AI';
+  div.innerHTML = `
+    <div class="message-avatar">${avatarLabel}</div>
+    <div class="message-body">
+      <div class="message-role">${role === 'user' ? '您' : 'Dyna-K Builder'}</div>
+      <div class="message-content">${role === 'assistant' ? renderMarkdown(content) : escapeHtml(content)}</div>
+    </div>
+  `;
+
+  chatMessages.insertBefore(div, loadingIndicator);
+  chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+// ===================== MARKDOWN RENDERER =====================
+function renderMarkdown(text) {
+  // Code blocks
+  let html = text.replace(/```(\w*)\n([\s\S]*?)```/g, (match, lang, code) => {
+    const langLabel = lang || 'k';
+    const highlighted = highlightKFile(escapeHtml(code.trim()));
+    const id = 'code_' + Math.random().toString(36).substr(2, 9);
+    return `<div class="code-block-wrap">
+      <div class="code-block-header">
+        <span class="lang-label">${langLabel.toUpperCase()}</span>
+        <button class="copy-code-btn" onclick="copyCode(this, '${id}')">
+          <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+          复制
+        </button>
+      </div>
+      <pre id="${id}"><code>${highlighted}</code></pre>
+    </div>`;
+  });
+
+  // Inline code
+  html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+
+  // Bold
+  html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+
+  // Italic
+  html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
+
+  // Headers
+  html = html.replace(/^### (.+)$/gm, '<h4 style="color:var(--accent-cyan);margin:12px 0 6px;font-size:.95rem">$1</h4>');
+  html = html.replace(/^## (.+)$/gm, '<h3 style="color:var(--accent-blue);margin:14px 0 8px;font-size:1.05rem">$1</h3>');
+  html = html.replace(/^# (.+)$/gm, '<h2 style="color:var(--accent-blue);margin:16px 0 10px;font-size:1.15rem">$1</h2>');
+
+  // Unordered list
+  html = html.replace(/^[\-\*] (.+)$/gm, '<li>$1</li>');
+  html = html.replace(/((<li>.*<\/li>\n?)+)/g, '<ul>$1</ul>');
+
+  // Ordered list
+  html = html.replace(/^\d+\. (.+)$/gm, '<li>$1</li>');
+
+  // Line breaks to paragraphs
+  html = html.replace(/\n\n/g, '</p><p>');
+  html = html.replace(/\n/g, '<br>');
+  if (!html.startsWith('<')) html = '<p>' + html + '</p>';
+
+  return html;
+}
+
+// ===================== K-FILE SYNTAX HIGHLIGHT =====================
+function highlightKFile(code) {
+  const lines = code.split('\n');
+  return lines.map(line => {
+    // Comment lines ($ ...)
+    if (line.trim().startsWith('$')) {
+      return `<span class="kw-comment">${line}</span>`;
+    }
+    // Keyword cards (*KEYWORD, *NODE, *ELEMENT, etc.)
+    if (line.trim().startsWith('*')) {
+      const parts = line.split(/^(\*[A-Z_]+)/);
+      if (parts.length >= 2) {
+        return `<span class="kw-card">${parts[1]}</span>${highlightNumbers(parts.slice(2).join(''))}`;
+      }
+      return `<span class="kw-card">${line}</span>`;
+    }
+    return highlightNumbers(line);
+  }).join('\n');
+}
+
+function highlightNumbers(text) {
+  return text.replace(/(\b\d+\.?\d*[eEdD]?[+-]?\d*\b)/g, '<span class="kw-num">$1</span>');
+}
+
+// ===================== COPY CODE =====================
+function copyCode(btn, id) {
+  const codeEl = document.getElementById(id);
+  if (!codeEl) return;
+  const text = codeEl.textContent || codeEl.innerText;
+  navigator.clipboard.writeText(text).then(() => {
+    btn.classList.add('copied');
+    btn.innerHTML = `<svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg> 已复制`;
+    setTimeout(() => {
+      btn.classList.remove('copied');
+      btn.innerHTML = `<svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg> 复制`;
+    }, 2000);
+  }).catch(() => {
+    // Fallback
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+    showToast('success', '代码已复制到剪贴板');
+  });
+}
+
+// ===================== LOADING STATE =====================
+function setLoading(state) {
+  isLoading = state;
+  if (state) {
+    loadingIndicator.classList.add('show');
+    sendBtn.disabled = true;
+    userInput.disabled = true;
+    const msgs = ['正在生成 K 文件，请稍候…', '正在调用大模型分析…', '正在构建有限元模型…', '正在编写卡片参数…'];
+    let i = 0;
+    loadingText.textContent = msgs[0];
+    window._loadInterval = setInterval(() => {
+      i = (i + 1) % msgs.length;
+      loadingText.textContent = msgs[i];
+    }, 3000);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+  } else {
+    loadingIndicator.classList.remove('show');
+    sendBtn.disabled = false;
+    userInput.disabled = false;
+    clearInterval(window._loadInterval);
+    userInput.focus();
+  }
+}
+
+// ===================== ERROR HANDLING =====================
+function handleApiError(err) {
+  const msg = err.message || String(err);
+  let icon = 'error', title = '', desc = '', showRetry = false;
+
+  if (msg.startsWith('AUTH_ERROR:')) {
+    icon = 'error'; title = '认证失败';
+    desc = `API Key 无效或已过期。请检查您的密钥是否正确。<br><br><code>${msg.replace('AUTH_ERROR:', '')}</code>`;
+    showRetry = false;
+  } else if (msg.startsWith('PERM_ERROR:')) {
+    icon = 'error'; title = '权限不足';
+    desc = `当前 API Key 无权访问该模型或接口。<br><br><code>${msg.replace('PERM_ERROR:', '')}</code>`;
+  } else if (msg.startsWith('RATE_LIMIT:')) {
+    icon = 'warning'; title = '请求过于频繁';
+    desc = `已触发速率限制，请等待一段时间后重试。<br><br><code>${msg.replace('RATE_LIMIT:', '')}</code>`;
+    showRetry = true;
+  } else if (msg.startsWith('MODEL_ERROR:')) {
+    icon = 'warning'; title = '模型错误';
+    desc = `${msg.replace('MODEL_ERROR:', '')}`;
+  } else if (msg.startsWith('PARAM_ERROR:')) {
+    icon = 'warning'; title = '参数错误';
+    desc = msg.replace('PARAM_ERROR:', '');
+  } else if (msg.includes('Failed to fetch') || msg.includes('NetworkError')) {
+    icon = 'error'; title = '网络错误';
+    desc = '无法连接到 API 服务器，请检查网络连接或 API Base 地址是否正确。';
+    showRetry = true;
+  } else {
+    icon = 'error'; title = '请求出错';
+    desc = `<code>${msg}</code>`;
+    showRetry = true;
+  }
+
+  showModal(icon, title, desc, showRetry);
+}
+
+// ===================== MODAL =====================
+function showModal(iconType, title, desc, showRetry = false) {
+  const modal = document.getElementById('errorModal');
+  const icon = document.getElementById('modalIcon');
+  const t = document.getElementById('modalTitle');
+  const d = document.getElementById('modalDesc');
+  const retryBtn = document.getElementById('modalRetryBtn');
+
+  icon.className = `modal-icon ${iconType}`;
+  icon.textContent = iconType === 'error' ? '✕' : iconType === 'warning' ? '⚠' : 'ℹ';
+  t.textContent = title;
+  d.innerHTML = desc;
+  retryBtn.style.display = showRetry ? 'inline-flex' : 'none';
+  modal.classList.add('show');
+}
+
+function closeModal() {
+  document.getElementById('errorModal').classList.remove('show');
+}
+
+// Close modal on overlay click
+document.getElementById('errorModal').addEventListener('click', (e) => {
+  if (e.target === e.currentTarget) closeModal();
+});
+
+// ===================== TOAST =====================
+function showToast(type, text) {
+  const container = document.getElementById('toastContainer');
+  const toast = document.createElement('div');
+  toast.className = `toast ${type}`;
+  toast.innerHTML = `${type === 'success' ? '✓' : '✕'} ${text}`;
+  container.appendChild(toast);
+  setTimeout(() => {
+    toast.style.opacity = '0';
+    toast.style.transform = 'translateX(40px)';
+    toast.style.transition = 'all .3s';
+    setTimeout(() => toast.remove(), 300);
+  }, 3000);
+}
+
+// ===================== CLEAR CONVERSATION =====================
+function clearConversation() {
+  if (conversationHistory.length === 0) {
+    showToast('success', '对话已经是空的');
+    return;
+  }
+  if (!confirm('确定要清空所有对话记录吗？此操作不可撤销。')) return;
+
+  conversationHistory = [];
+  lastUserMessage = '';
+
+  // Remove all message bubbles
+  const msgs = chatMessages.querySelectorAll('.message');
+  msgs.forEach(m => m.remove());
+
+  // Show welcome
+  if (welcomeMsg) welcomeMsg.style.display = '';
+
+  showToast('success', '对话已清空');
+  userInput.focus();
+}
+
+// ===================== UTILITY =====================
+function escapeHtml(text) {
+  const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' };
+  return text.replace(/[&<>"']/g, m => map[m]);
+}
+</script>
+</body>
+</html>
